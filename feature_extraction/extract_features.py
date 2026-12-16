@@ -476,7 +476,6 @@ def feature_extraction(row: list):
 
 if __name__ == "__main__":
     n_cores = int(os.environ.get("SLURM_CPUS_PER_TASK", 1))
-    #input_file = "/home/philipp.meier/author_profiling_generalizability/data/final/pan_2014_reviews_full_final.tsv" #sys.argv[1] #pan_2017_Twitter_male_ap.tsv
     input_file = sys.argv[1]
     output_file_ = input_file.split(".tsv")[0]
     output_file = output_file_ + "_full_features_4.tsv"

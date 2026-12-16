@@ -3,6 +3,7 @@ import csv
 import numpy as np
 import pandas as pd
 import json
+import pickle
 from datetime import datetime
 from joblib import parallel_backend
 from sklearn.linear_model import LogisticRegression
@@ -16,33 +17,33 @@ from sklearn.metrics import accuracy_score, f1_score, recall_score, precision_sc
 data_with_60_20_20_split = [""]
 data_with_80_20_split = [""]
 
-def read_in_files(train, val):
+def read_in_files(train, val, features):
     cols_t = train.columns.to_list()
-    cols_v = val.columns.to_list()
-    start = cols_t.index("flesch_kincaid_easiness")
     end = -1
 
-    features = cols_t[start:end]
     label = cols_t[end]
     print("Used Features")
     print(features)
-    assert features[0] == "flesch_kincaid_easiness"
     X_train = train[features]
-    y_train = train[label]
+    y_train = train["label"]
     X_val = val[features]
-    y_val = val[label]
+    y_val = val["label"]
     return  X_train, X_val, y_train, y_val
+
 
 
 if __name__ == "__main__":
     n_jobs = int(sys.argv[1])
     filename = sys.argv[2]
     val_set = sys.argv[3]
+    feature_file = sys.argv[4]
+    with open(feature_file, "rb") as f:
+        features = pickle.load(f)
     print("FILENAME: ", filename)
-    data_name = sys.argv[4]
+    data_name = sys.argv[5]
 
     #outputfile = f"log_{data_name}.json"
-    outputfile = f"log_str_{data_name}.json"
+    outputfile = f"log_str_{data_name}_new.json"
 
     dataset = pd.read_csv(filename,
                           delimiter='\t',quotechar='"', escapechar='\\', quoting=csv.QUOTE_ALL,
@@ -51,33 +52,25 @@ if __name__ == "__main__":
                           delimiter='\t',quotechar='"', escapechar='\\', quoting=csv.QUOTE_ALL,
                           lineterminator="\n", index_col=False)
 
+    dataset = dataset.fillna(0)
+    val_set = val_set.fillna(0)
     dataset = dataset.drop("Unnamed: 0", errors="ignore")
     val_set = val_set.drop("Unnamed: 0", errors="ignore")
-    X_train, X_val, y_train, y_val = read_in_files(dataset, val_set)
+    X_train, X_val, y_train, y_val = read_in_files(dataset, val_set, features)
+
+    print(X_train)
+    print(X_val)
 
     X = np.concatenate([X_train, X_val])
     y = np.concatenate([y_train, y_val])
 
     test_fold = [-1] * len(X_train) + [0] * len(X_val)
-    #X,y = create_80_20_split(dataset)
+
     ps = PredefinedSplit(test_fold)
     param_grid = [{
-        "log_reg__solver":["lbfgs", "newton-cholesky"],
-        "log_reg__penalty": ["l2"],
-        "log_reg__C": [0.001, 0.01, 0.1, 1],
-    }, {
-        "log_reg__solver":["liblinear"],
-        "log_reg__penalty": ["l1", "l2"],
-        "log_reg__C": [0.001, 0.01, 0.1, 1],
-    }, {
-        "log_reg__solver":["newton-cg"],
-        "log_reg__penalty": ["l2"],
-        "log_reg__C": [0.001, 0.01, 0.1, 1],
-    }, {
-        "log_reg__solver":["saga"],
-        "log_reg__penalty": ["elasticnet"],
-        "log_reg__C": [0.1, 0.5, 0.9],
-        "log_reg__l1_ratio": [0.001, 0.01, 0.1, 1],
+        "log_reg__solver":["lbfgs"],
+        "log_reg__penalty": ["l2"], # l2 penalty since l1 ratio is 0
+        "log_reg__C": [0.001, 0.01, 0.1],
     }]
 
     pipe = Pipeline([
@@ -113,7 +106,7 @@ if __name__ == "__main__":
             "best_estimator": str(grid.best_estimator_),
         }
 
-        with open(outputfile, "w", encoding="utf-8") as f:
+        with open(outputfile, "w+", encoding="utf-8") as f:
             json.dump(result, f, indent=4)
 
 

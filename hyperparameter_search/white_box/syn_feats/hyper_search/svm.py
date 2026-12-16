@@ -2,7 +2,7 @@ import sys
 import csv
 import json
 from datetime import datetime
-
+import pickle
 import numpy as np
 import pandas as pd
 from joblib import parallel_backend
@@ -16,21 +16,18 @@ from sklearn.metrics import accuracy_score, f1_score, recall_score, precision_sc
 data_with_60_20_20_split = [""]
 data_with_80_20_split = [""]
 
-def read_in_files(train, val):
+
+def read_in_files(train, val, features):
     cols_t = train.columns.to_list()
-    cols_v = val.columns.to_list()
-    start = cols_t.index("flesch_kincaid_easiness")
     end = -1
 
-    features = cols_t[start:end]
     label = cols_t[end]
     print("Used Features")
     print(features)
-    assert features[0] == "flesch_kincaid_easiness"
     X_train = train[features]
-    y_train = train[label]
+    y_train = train["label"]
     X_val = val[features]
-    y_val = val[label]
+    y_val = val["label"]
     return  X_train, X_val, y_train, y_val
 
 
@@ -38,7 +35,12 @@ if __name__ == "__main__":
     n_jobs = int(sys.argv[1])
     filename = sys.argv[2]
     val_set = sys.argv[3]
-    data_name = sys.argv[4]
+    feature_file = sys.argv[4]
+    data_name = sys.argv[5]
+    outputfile = f"svm_str_{data_name}.json"
+
+    with open(feature_file, "rb") as f:
+        features = pickle.load(f)
 
 
     dataset = pd.read_csv(filename,
@@ -52,11 +54,10 @@ if __name__ == "__main__":
     dataset = dataset.drop("Unnamed: 0", errors="ignore")
     val_set = val_set.drop("Unnamed: 0", errors="ignore")
     #outputfile = f"svm_{data_name}.json"
-    outputfile = f"svm_str_{data_name}.json"
 
 
 
-    X_train, X_val, y_train, y_val = read_in_files(dataset, val_set)
+    X_train, X_val, y_train, y_val = read_in_files(dataset, val_set, features)
     print("DATASET: ", filename)
     print("VAL: ", val_set)
 
@@ -67,20 +68,13 @@ if __name__ == "__main__":
     #X,y = create_80_20_split(dataset)
     ps = PredefinedSplit(test_fold)
 
-    param_grid = [{
-        "svc__kernel":["rbf"],
-        "svc__C": [0.1, 1, 10, 100],
-        "svc__gamma": ["scale", 0.01, 0.001, 0.0001],
-    }, {
-        "svc__kernel":["linear"],
-        "svc__C": [0.1, 1, 10, 100],
-    }, {
-        "svc__kernel":["poly"],
-        "svc__C": [0.1, 1, 10, 100],
-        "svc__gamma": ["scale", 0.01, 0.001],
-        "svc__degree": [2,3],
-        "svc__coef0": [0,1],
-    }]
+    param_grid = { # Stick with linear kernel, since this was used for the feature selection. Explore the C value instead
+        "svc__C": [
+            0.0001, 0.001, 0.005,
+            0.01, 0.05, 0.1, 0.5,
+            1, 5, 10, 50, 100
+        ]
+    }
 
     pipe = Pipeline([
         ("scaler", StandardScaler()),
@@ -114,11 +108,4 @@ if __name__ == "__main__":
         }
         with open(outputfile, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=4)
-
-
-
-
-
-
-
 

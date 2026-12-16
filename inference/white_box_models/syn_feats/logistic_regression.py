@@ -1,4 +1,11 @@
+"""
+Input data
+- True Researcher
+- False researchers from Jaeschke
+
+"""
 import argparse
+import pickle
 import sys
 import json
 import sklearn
@@ -24,6 +31,13 @@ from sklearn.base import clone
 random.seed(42)
 np.random.seed(0)
 
+FEATURE_INDICES = {
+    "reading_easiness": [0, 5],
+    "only_kw": [-27, -1],
+    "without_kw": [1, -27]
+
+}
+
 
 
 def identify_classifications(y_true: list, y_pred: list) -> list:
@@ -48,26 +62,47 @@ def identify_classifications(y_true: list, y_pred: list) -> list:
     return classifications
 
 
-def slice_after_feature_indices(df, upper, lower):
-    cols = df.columns.to_list()
-    lower_idx = cols.index("flesch_kincaid_easiness") #1
-    upper_idx = cols.index("label")
-    print(lower_idx, upper_idx)
-    features = cols[lower_idx:upper_idx]
-    label = cols[-1]
-    print("features: ", features)
-    X = df[features]
-    y = df[label].to_list()
-    ids = df["author_id"]
-    return X, y, ids
 
-def inference(train, test, best_parameters, seed):
+def read_in_files(train, val, features):
+    ids_train = train["author_id"]
+    ids_test = val["author_id"]
+
+    print("Used Features")
+    print(features)
+    X_train = train[features]
+    y_train = train["label"]
+    X_val = val[features]
+    y_val = val["label"]
+    return  X_train, X_val, y_train, y_val, ids_train, ids_test
+
+def inference(train, test, best_parameters, seed, features):
 
     """
     Read in the training and test folds.
     Initialize the models, get their stored hyperparameters
     Run Training, Predict, save predictions and calculate current binary metrics, confusion matrix and the
     classification report.
+
+
+    kfold = KFold(10, shuffle=True, random_state=42)
+    # df_researcher = pd.read_csv("unique_researcher_tweets_new_timeframe_english_tp_scitweets_bin_features.tsv", sep="\t")
+    # df_false_researcher = pd.read_csv("jaeschke_researchers_false.tsv", sep="\t")
+    # f="../../data/big_binary_classification.tsv"
+    df = pd.read_csv(input_file, sep="\t", index_col=False)
+    print(df)
+    df = df.drop(columns=['Unnamed: 0'])
+    cols = df.columns.to_list()
+    # train_features = cols[1:-3] # orig
+    # train_features = cols[1:-1]
+    train_features = cols[-3:-1]  # only keyword
+
+    print(train_features)
+    labels = cols[-1]
+    df = df.apply(pd.to_numeric, errors='coerce')
+    df = df.dropna()
+    X = df[train_features]
+    y = df["label"]
+    print(df)
     """
     print("START FOR: ", parameters)
     print("Training: ", train)
@@ -85,17 +120,20 @@ def inference(train, test, best_parameters, seed):
     test = test.drop(columns=["Unnamed: 0"], errors="ignore")
     test = test.sample(frac=1).reset_index(drop=True)
 
+    training = training.fillna(0)
+    test = test.fillna(0)
+
+
+    X_train, X_test, y_train, y_test, train_ids, test_ids = read_in_files(training, test, features)
 
 
 
-    X_train, y_train, train_ids = slice_after_feature_indices(training)
-    X_test, y_test, test_ids = slice_after_feature_indices(test)
     X_test = X_test.reindex(columns=X_train.columns)
-    print(X_train.columns)
-    print(X_test.columns)
+    #print(X_train.columns)
+    #print(X_test.columns)
 
 
-    print("First ten Test labels: ", y_test)
+    #print("First ten Test labels: ", y_test)
 
     print("Current Model: Log Reg")
 
@@ -110,18 +148,18 @@ def inference(train, test, best_parameters, seed):
         result = json.load(f)
 
     best_params = result["best_params"]
-    print("Best params")
-    print(best_params)
+    #print("Best params")
+    #print(best_params)
     pipe.set_params(**best_params)
 
 
     pipe.fit(X_train, y_train)
 
-    print("TRAIN PRED")
-    train_pred = pipe.predict(X_train)
+    #print("TRAIN PRED")
+    #train_pred = pipe.predict(X_train)
 
-    print(classification_report(y_train, train_pred))
-    print("\n")
+    #print(classification_report(y_train, train_pred))
+    #print("\n")
 
     # predict
     y_pred = pipe.predict(X_test)
@@ -154,9 +192,11 @@ def inference(train, test, best_parameters, seed):
     predictions.to_csv(f"./log_reg_{seed}_{dataset_key}_predictions.csv", index=False)
 
 
-    print(pipe["log_reg"].coef_)
-    print(pipe["log_reg"].coef_.shape)
-
+    #print(pipe["log_reg"].coef_)
+    #print(pipe["log_reg"].coef_.shape)
+    # Source - https://stackoverflow.com/a/63870433
+    # Posted by George Pipis
+    # Retrieved 2026-06-13, License - CC BY-SA 4.0
 
     y = pd.DataFrame(zip(X_train.columns, np.transpose(pipe["log_reg"].coef_)), columns=['features', 'coef'])
     y = y.sort_values(by=["coef"])
@@ -171,7 +211,7 @@ data_set_indices = {
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(
-        prog='rf.py',
+        prog='inference_log_reg.py',
         description='Inference for Log Reg',
         epilog='Produces prediction results and outputs the predictions')
     parser.add_argument('--dataset', type=str)
@@ -179,12 +219,15 @@ if __name__ == "__main__":
     parser.add_argument('--train_file', type=str)
     parser.add_argument('--test_file', type=str)
     parser.add_argument('--parameters', type=str)
+    parser.add_argument('--features', type=str)
     args = parser.parse_args()
     dataset_key = args.dataset
     seed = args.seed
     train_set = args.train_file
     test_set = args.test_file
     parameters = args.parameters
-    assert dataset_key in train_set, f"Dataset key {dataset_key} not in train set path {train_set}"
-    assert dataset_key in test_set, f"Dataset key {dataset_key} not in test set path {test_set}"
-    inference(train_set, test_set, parameters, seed)
+    features_file =args.features
+
+    with open(features_file, "rb") as f:
+        features = pickle.load(f)
+    inference(train_set, test_set, parameters, seed, features)
